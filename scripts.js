@@ -1,486 +1,196 @@
-(function () {
-  var DEFAULT_SCHEDULES = {
-    night: [
-      { id: 'n1', label: 'Sleep',                 start: '2:30am',  end: '10:00am', cat: 'sleep' },
-      { id: 'n2', label: 'Exercise',               start: '10:00am', end: '11:00am', cat: 'exercise' },
-      { id: 'n3', label: 'Study',                  start: '11:00am', end: '12:00pm', cat: 'study' },
-      { id: 'n4', label: 'Ideation',                start: '12:00pm', end: '1:00pm',  cat: 'ideation' },
-      { id: 'n5', label: 'Bath and lunch',          start: '1:00pm',  end: '2:00pm',  cat: 'personal' },
-      { id: 'n6', label: 'Your work',               start: '2:00pm',  end: '4:00pm',  cat: 'work' },
-      { id: 'n8', label: 'Cycling and freshen up',  start: '4:00pm',  end: '5:30pm',  cat: 'exercise' },
-      { id: 'n9', label: 'Office work',             start: '5:30pm',  end: '2:30am',  cat: 'work' }
-    ],
-    regular: [
-      { id: 'r1', label: 'Sleep',                 start: '10:00pm', end: '5:30am',  cat: 'sleep' },
-      { id: 'r2', label: 'Exercise',               start: '5:30am',  end: '7:00am',  cat: 'exercise' },
-      { id: 'r3', label: 'Help mom',                start: '7:00am',  end: '8:00am',  cat: 'personal' },
-      { id: 'r4', label: 'Bath and breakfast',      start: '8:00am',  end: '9:00am',  cat: 'personal' },
-      { id: 'r5', label: 'Study',                  start: '9:00am',  end: '10:00am', cat: 'study' },
-      { id: 'r6', label: 'Office work',             start: '10:00am', end: '7:00pm',  cat: 'work' },
-      { id: 'r7', label: 'Exercise / cycling',      start: '7:00pm',  end: '8:00pm',  cat: 'exercise' },
-      { id: 'r8', label: 'Ideation',                start: '8:00pm',  end: '9:00pm',  cat: 'ideation' },
-      { id: 'r9', label: 'Your work',               start: '9:00pm',  end: '10:00pm', cat: 'work' }
-    ]
-  };
+(function(){
+var KEY='ptm_v1';
+var CATS={sleep:['Sleep','#8B7BFF'],exercise:['Exercise','#19F5A0'],learn:['Learning','#18C8FF'],work:['Office work','#FF8A3D'],own:['Own work / ideas','#E65CFF'],personal:['Personal','#FFD23F']};
+var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+var uid=function(){return Math.random().toString(36).slice(2,8)};
+var B=function(n,s,e,c){return{id:uid(),name:n,start:s,end:e,cat:c}};
+function defaults(){return{
+ shift:'gen',sleepT:{gen:8},
+ profiles:{
+  gen:{name:'My day',blocks:[]},
+  },
+ topics:[],v:2,
+ done:{},log:{}}}
+var S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.profiles)S=defaults();
+if(S.profiles.wkend)delete S.profiles.wkend;
+if(S.profiles.night)delete S.profiles.night;S.profiles.gen.name='My day';
+if(S.v!==2){S.profiles.gen.blocks=[];S.topics=[];S.v=2}
+var tab='today',ep='gen',ex='',armed=false,armT=0;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function $(s){return document.querySelector(s)}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
+function tm(s){var a=s.split(':');return +a[0]*60+ +a[1]}
+function f12(s){var m=tm(s),h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+(mm<10?'0':'')+mm+' '+ap}
+function dur(b){return(tm(b.end)-tm(b.start)+1440)%1440}
+function dh(b){var m=dur(b),h=Math.floor(m/60),r=m%60;return(h?h+'h':'')+(h&&r?' ':'')+(r?r+'m':'')||'0m'}
+function segs(b){var s=tm(b.start),e=tm(b.end);return e>s?[[s,e]]:e<s?[[s,1440],[0,e]]:[]}
+function sorted(bl){return bl.slice().sort(function(a,b){return tm(a.start)-tm(b.start)})}
+function isoOf(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function pkey(d){return'gen'}
+function planFor(d,bi){
+ var w=d.getDay(),pool=S.topics;
+ if(w===0||w===6){var c=S.topics.filter(function(t){return t.level==='core'});if(c.length)pool=c}
+ if(!pool.length)return[];
+ var wk=Math.floor(d.getTime()/604800000),k=(wk*7+w)*2+bi*2;
+ var a=pool[k%pool.length],b=pool[(k+1)%pool.length];return a===b?[a]:[a,b]}
+function stats(bl){
+ var c=new Uint8Array(1440),sl=0;
+ bl.forEach(function(b){segs(b).forEach(function(g){for(var i=g[0];i<g[1];i++)c[i]++});if(b.cat==='sleep')sl+=dur(b)});
+ var cov=0,ov=0;for(var i=0;i<1440;i++){if(c[i]>0)cov++;if(c[i]>1)ov++}
+ return{cov:cov,ov:ov,sl:sl}}
+function snap(){
+ var d=new Date(),iso=isoOf(d),P=S.profiles[pkey(d)],dn=S.done[iso]||{};
+ S.log[iso]={p:P.name,rows:sorted(P.blocks).map(function(b){return{n:b.name,s:b.start,e:b.end,d:!!dn[b.id]}})}}
+function bar(bl){
+ var h='',n=new Date(),p=(n.getHours()*60+n.getMinutes())/14.4;
+ bl.forEach(function(b){segs(b).forEach(function(g){h+='<i style="left:'+g[0]/14.4+'%;width:'+(g[1]-g[0])/14.4+'%;background:'+CATS[b.cat][1]+'"></i>'})});
+ return'<div class="bar">'+h+'<b style="left:'+p+'%"></b></div><div class="scale"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>'}
 
-  function cloneBlocks(arr) {
-    return arr.map(function (b) {
-      return { id: b.id, label: b.label, start: b.start, end: b.end, cat: b.cat };
-    });
-  }
+function conflict(cand,skipId){
+ var own=[];S.profiles[ep].blocks.forEach(function(b){if(b.id===skipId)return;segs(b).forEach(function(g){for(var i=g[0];i<g[1];i++)own[i]=b})});
+ var cs=segs(cand);for(var k=0;k<cs.length;k++)for(var i=cs[k][0];i<cs[k][1];i++)if(own[i])return own[i];
+ return null}
+function clashMsg(cand,skipId){
+ if(cand.start===cand.end)return'Start and end can’t be the same time';
+ var c=conflict(cand,skipId);return c?'Clashes with “'+c.name+'” ('+f12(c.start)+' – '+f12(c.end)+')':''}
+function toast(m){var t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},2600)}
+async function exportXlsx(){
+ var rows=[['Date','Schedule','Activity','Start','End','Done']];
+ Object.keys(S.log).sort().forEach(function(k){S.log[k].rows.forEach(function(r){rows.push([k,S.log[k].p,r.n,f12(r.s),f12(r.e),r.d?'Yes':'No'])})});
+ if(rows.length===1){toast('Add a block first, then download');return}
+ if(!window.XLSX){toast('Excel library not loaded. Check your internet connection');return}
+ var ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:12},{wch:12},{wch:26},{wch:10},{wch:10},{wch:7}];
+ var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'History');
+ var name='my-time-manager.xlsx';
+ try{
+  var dl=window.claude&&await claude.use('downloads');
+  if(dl){await dl.save({filename:name,data:XLSX.write(wb,{bookType:'xlsx',type:'array'})})}else{XLSX.writeFile(wb,name)}
+  toast('Excel file ready')
+ }catch(e){if(!e||e.code!=='declined')toast('Could not create the file')}
+}
+var fired={};
+function gcal(b){
+ var d=new Date(),y=isoOf(d).replace(/-/g,''),y2=isoOf(new Date(d.getTime()+86400000)).replace(/-/g,'');
+ var t=function(m){m%=1440;return('0'+Math.floor(m/60)).slice(-2)+('0'+m%60).slice(-2)+'00'};
+ var s=tm(b.start),e=s+dur(b);
+ return'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(b.name)+'&dates='+y+'T'+t(s)+'/'+(e>=1440?y2:y)+'T'+t(e)+'&recur='+encodeURIComponent('RRULE:FREQ=DAILY')+'&details='+encodeURIComponent('From My Time Manager')}
+function remRow(){
+ var r=S.remind==null?10:S.remind;
+ var o=[[-1,'Off'],[0,'At start time'],[5,'5 min before'],[10,'10 min before'],[15,'15 min before'],[30,'30 min before']].map(function(x){return'<option value="'+x[0]+'"'+(x[0]===r?' selected':'')+'>'+x[1]+'</option>'}).join('');
+ return'<div class="flex" style="margin:10px 0"><span class="mu">Remind me</span><select data-rm="1">'+o+'</select></div><div class="mu" style="margin-bottom:8px">Alerts appear in the app while it’s open. Use + Calendar on a block for alerts when it’s closed.</div>'}
+function beep(){try{var C=window.AudioContext||window.webkitAudioContext,c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.setValueAtTime(.15,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.5);o.start();o.stop(c.currentTime+.5)}catch(e){}}
+function banner(msg){
+ var box=$('#banners');if(!box){box=document.createElement('div');box.id='banners';document.body.appendChild(box)}
+ var b=document.createElement('div');b.className='banner';b.innerHTML='<span>⏰ '+esc(msg)+'</span><button aria-label="Dismiss">✕</button>';
+ b.querySelector('button').onclick=function(){b.remove()};box.appendChild(b);setTimeout(function(){b.remove()},60000)}
+function checkRem(){
+ var r=S.remind==null?10:S.remind;if(r<0)return;
+ var n=new Date(),m=n.getHours()*60+n.getMinutes();
+ S.profiles.gen.blocks.forEach(function(b){
+  var left=(tm(b.start)-m+1440)%1440;if(left>r)return;
+  var day=isoOf(m+left>=1440?new Date(n.getTime()+86400000):n),key=b.id+'@'+day+'@'+b.start;if(fired[key])return;fired[key]=1;
+  var msg=left===0?b.name+' starts now ('+f12(b.start)+')':b.name+' starts in '+left+' min ('+f12(b.start)+')';
+  banner(msg);beep();try{if(window.Notification&&Notification.permission==='granted')new Notification('My Time Manager',{body:msg})}catch(e){}})}
+function empty(t,s,k,btn){return'<div class="empty"><div class="eg">✦</div><b>'+t+'</b><span>'+s+'</span><button class="btn pri" data-act="tab" data-t="'+k+'">'+btn+'</button></div>'}
+function addForm(){
+ var co=Object.keys(CATS).map(function(k){return'<option value="'+k+'"'+(k==='personal'?' selected':'')+'>'+CATS[k][0]+'</option>'}).join('');
+ return'<div class="er"><input id="bn" placeholder="e.g. Morning workout"><div class="r2"><input type="time" id="bs" value="09:00"><input type="time" id="be" value="10:00"><select id="bc">'+co+'</select><button class="btn pri sm" data-act="add">Add</button></div></div>'}
+function isNow(b){var n=new Date(),m=n.getHours()*60+n.getMinutes();return segs(b).some(function(g){return m>=g[0]&&m<g[1]})}
+function hero(d,bl,nd){
+ var pct=bl.length?Math.round(nd/bl.length*100):0,C=2*Math.PI*30,off=C*(1-pct/100),m=d.getHours()*60+d.getMinutes();
+ var cur=bl.filter(isNow)[0],nx=bl.filter(function(b){return tm(b.start)>m})[0]||bl[0];
+ var line=cur?'Now · '+esc(cur.name)+' until '+f12(cur.end):(nx?'Up next · '+esc(nx.name)+' at '+f12(nx.start):'Good to start');
+ return'<div class="hero"><div><div class="mu">'+d.toLocaleDateString('en-US',{weekday:'long'})+'</div><div class="hd">'+d.toLocaleDateString('en-US',{month:'long',day:'numeric'})+'</div><div class="hn">'+line+'</div></div><div class="ring"><svg viewBox="0 0 72 72"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00C2FF"/><stop offset="1" stop-color="#B046FF"/></linearGradient></defs><circle class="r0" cx="36" cy="36" r="30"/><circle class="r1" cx="36" cy="36" r="30" stroke="url(#rg)" stroke-dasharray="'+C.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'"/></svg><b>'+pct+'%</b></div></div>'}
+function today(){
+ var d=new Date(),iso=isoOf(d),pk=pkey(d),P=S.profiles[pk],bl=sorted(P.blocks),dn=S.done[iso]||{},li=0,nd=0;
+ var rows=bl.map(function(b){
+  if(dn[b.id])nd++;
+  var sub='';
+  if(b.cat==='learn'){var ts=planFor(d,li++);
+   sub=ts.length?'<div class="subs">'+ts.map(function(t){var k=b.id+':'+t.id;return'<div class="sub '+(dn[k]?'done':'')+'" data-act="togt" data-k="'+k+'"><span class="ck"></span><span>'+esc(t.name)+'</span></div>'}).join('')+'</div>':'<div class="subs mu">Add topics in the Learning tab</div>'}
+  return'<div class="row '+(dn[b.id]?'done':'')+(isNow(b)?' now':'')+'" data-act="tog" data-id="'+b.id+'" style="--rc:'+CATS[b.cat][1]+'"><div class="rt"><b>'+esc(b.name)+(isNow(b)?'<em class="pill">NOW</em>':'')+'</b><span>'+f12(b.start)+' – '+f12(b.end)+' · '+dh(b)+'</span></div><span class="ck"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>'+sub}).join('');
+ if(!bl.length)return hero(d,bl,nd)+empty('Your day is ready for a plan','Add your first block and your day takes shape here.','sched','Add first block');
+ return hero(d,bl,nd)+
+ bar(bl)+rows+
+ '<div class="flex" style="margin-top:14px"><button class="btn sm" data-act="export">Download Excel</button><button class="btn sm" data-act="clear">Clear today’s ticks</button></div>'+
+ ''}
 
-  var SCHEDULES = {
-    night: cloneBlocks(DEFAULT_SCHEDULES.night),
-    regular: cloneBlocks(DEFAULT_SCHEDULES.regular)
-  };
+function sched(){
+ var P=S.profiles[ep],bl=sorted(P.blocks),st=stats(P.blocks),t=S.sleepT[ep];
+ var opts=Object.keys(S.profiles).map(function(k){return'<option value="'+k+'"'+(k===ep?' selected':'')+'>'+esc(S.profiles[k].name)+'</option>'}).join('');
+ var msg='<div class="msg '+(st.cov===1440&&!st.ov?'ok':'warn')+'">'+(st.cov===1440&&!st.ov?'Covers the full 24 hours ✓':(st.ov?(st.ov/60).toFixed(1)+'h overlap · ':'')+((1440-st.cov)/60).toFixed(1)+'h unplanned')+'</div>'+
+  '<div class="msg '+(st.sl>=t*60?'ok':'warn')+'">Sleep '+(st.sl/60).toFixed(1)+'h (target '+t+'h)'+(st.sl>=t*60?' ✓':' — below target')+'</div>';
+ var rows=bl.map(function(b){
+  var co=Object.keys(CATS).map(function(k){return'<option value="'+k+'"'+(k===b.cat?' selected':'')+'>'+CATS[k][0]+'</option>'}).join('');
+  return'<div class="er"><input data-f="name" data-id="'+b.id+'" value="'+esc(b.name)+'"><div class="r2"><input type="time" data-f="start" data-id="'+b.id+'" value="'+b.start+'"><input type="time" data-f="end" data-id="'+b.id+'" value="'+b.end+'"><select data-f="cat" data-id="'+b.id+'">'+co+'</select><a class="btn sm" href="'+esc(gcal(b))+'" target="_blank" rel="noopener">+ Calendar</a><button class="btn sm" data-act="del" data-id="'+b.id+'">✕</button></div><div class="mu" style="margin-top:4px">'+dh(b)+'</div></div>'}).join('');
+ return''+
+ '<div class="flex" style="margin:10px 0"><span class="mu">Sleep target (hours)</span><input type="number" min="4" max="14" step="0.5" style="width:70px" data-st="'+ep+'" value="'+t+'"></div>'+remRow()+(bl.length?msg:'')+
+ '<div class="sec">Add a block</div>'+addForm()+'<div class="sec">Your blocks</div>'+(rows||'<div class="empty small"><b>Good to start</b><span>Add your first block above.</span></div>')+
+ (bl.length?'<div class="flex" style="margin-top:6px"><button class="btn'+(armed?' danger':'')+'" data-act="reset">'+(armed?'Tap again to clear all blocks':'Clear all')+'</button></div>':'')}
 
-  var DURATIONS = {};
+var LV={core:['Hard','#FF8A3D'],normal:['Medium','#18C8FF'],easy:['Easy','#19F5A0']};
+var IDEAS=['Python','SQL','System design','Data structures','Cloud basics','English speaking'];
+function studied(tid){
+ var n=0,last='';Object.keys(S.done).sort().forEach(function(k){var o=S.done[k];Object.keys(o).forEach(function(x){if(o[x]&&x.split(':')[1]===tid){n++;last=k}})});
+ return{n:n,last:last}}
+function learn(){
+ var now=new Date(),mon=new Date(now),tIso=isoOf(now),hasL=S.profiles.gen.blocks.some(function(b){return b.cat==='learn'});
+ mon.setDate(now.getDate()-((now.getDay()+6)%7));
+ var wk='';for(var i=0;i<7;i++){var d=new Date(mon);d.setDate(mon.getDate()+i);
+  var we=d.getDay()===0||d.getDay()===6,tp=planFor(d,0).map(function(t){return esc(t.name)}).join(' + ')||'\u2014';
+  wk+='<div class="wk'+(isoOf(d)===tIso?' today':'')+'"><b>'+DAYS[d.getDay()]+'</b><span>'+tp+'</span><em class="tag'+(we?' hard':'')+'">'+(we?'Hard topics':'Mixed')+'</em></div>'}
+ var rows=S.topics.map(function(t){
+  var st=studied(t.id);
+  var chips=['core','normal','easy'].map(function(l){return'<button class="lv'+(t.level===l?' on':'')+'" data-act="lvl" data-id="'+t.id+'" data-l="'+l+'" style="--lc:'+LV[l][1]+'">'+LV[l][0]+'</button>'}).join('');
+  return'<div class="er"><div class="flex" style="flex-wrap:nowrap"><input data-tf="name" data-tid="'+t.id+'" value="'+esc(t.name)+'"><button class="btn sm" data-act="deltopic" data-id="'+t.id+'" aria-label="Delete topic">\u2715</button></div><div class="r2">'+chips+'</div><div class="mu" style="margin-top:8px">'+(st.n?'Studied '+st.n+' time'+(st.n>1?'s':'')+' \u00b7 last on '+st.last:'Not studied yet')+'</div></div>'}).join('');
+ var have={};S.topics.forEach(function(t){have[t.name.toLowerCase()]=1});
+ var ideas=S.topics.length<4?'<div class="mu" style="margin:10px 0 6px">Need ideas? Tap to add:</div><div class="chips">'+IDEAS.filter(function(x){return!have[x.toLowerCase()]}).map(function(x){return'<button class="lv" data-act="qadd" data-n="'+esc(x)+'">+ '+esc(x)+'</button>'}).join('')+'</div>':'';
+ return'<details class="how"'+(S.topics.length?'':' open')+'><summary>How this works</summary><ol><li>Add what you want to learn.</li><li>Mark each topic <b>Hard</b>, <b>Medium</b> or <b>Easy</b>.</li><li>Monday to Friday the app mixes all your topics. Saturday and Sunday it picks only your <b>Hard</b> topics.</li><li>Tick each topic on the Today tab when you finish it.</li></ol></details>'+
+ (S.topics.length&&!hasL?'<div class="empty small" style="margin-top:10px"><b>One more step</b><span>Add a block with the category Learning in the Schedule tab, so your topics show up on Today.</span><button class="btn pri sm" data-act="tab" data-t="sched">Go to Schedule</button></div>':'')+
+ '<div class="sec">Add a topic</div><div class="er"><input id="nt" placeholder="e.g. Python, System design, English"><div class="r2"><span class="mu">Level</span><select id="nl"><option value="normal">Medium</option><option value="core">Hard (weekends)</option><option value="easy">Easy</option></select><button class="btn pri sm" data-act="addtopic">Add</button></div>'+ideas+'</div>'+
+ '<div class="sec">Your topics</div>'+(rows||'<div class="empty small"><b>Good to start</b><span>Add your first topic above.</span></div>')+
+ (S.topics.length?'<div class="sec">This week\u2019s plan</div>'+wk:'')}
+function curTheme(){return S.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}
+function applyTheme(){var t=curTheme();if(S.theme)document.documentElement.setAttribute('data-theme',S.theme);$('#th').textContent=t==='dark'?'☀️ Light':'🌙 Dark'}
+function render(){
+ applyTheme();
+ document.querySelectorAll('.tab').forEach(function(b){b.classList.toggle('on',b.dataset.t===tab)});
+ $('#sub').textContent='Plan your day, protect your sleep, keep learning.';
+ $('#v').innerHTML=({today:today,sched:sched,learn:learn})[tab]();
+ if(window._lt!==tab){var v=$('#v');v.classList.remove('in');void v.offsetWidth;v.classList.add('in');window._lt=tab}}
 
-  var state = { shift: 'night', checked: {}, dateISO: null, editMode: false };
+document.addEventListener('click',function(e){
+ var t=e.target.closest('[data-act]');if(!t||t.tagName==='SELECT')return;
+ var a=t.dataset.act,iso=isoOf(new Date());
+ S.done[iso]=S.done[iso]||{};if(a!=='reset')armed=false;
+ if(a==='theme'){S.theme=curTheme()==='dark'?'light':'dark'}
+ else if(a==='tab'){tab=t.dataset.t}
+ else if(a==='shift'){S.shift=t.dataset.s}
+ else if(a==='tog'){S.done[iso][t.dataset.id]=!S.done[iso][t.dataset.id];snap()}
+ else if(a==='togt'){S.done[iso][t.dataset.k]=!S.done[iso][t.dataset.k]}
+ else if(a==='clear'){S.done[iso]={};snap()}
+ else if(a==='add'){var nm=$('#bn').value.trim();if(!nm){$('#bn').focus();return}var cd={start:$('#bs').value||'09:00',end:$('#be').value||'10:00'},cm=clashMsg(cd);if(cm){toast(cm);return}S.profiles[ep].blocks.push(B(nm,cd.start,cd.end,$('#bc').value))}
+ else if(a==='del'){S.profiles[ep].blocks=S.profiles[ep].blocks.filter(function(b){return b.id!==t.dataset.id})}
+ else if(a==='reset'){if(!armed){armed=true;clearTimeout(armT);armT=setTimeout(function(){armed=false;render()},4000);render();return}armed=false;clearTimeout(armT);S.profiles[ep]={name:'My day',blocks:[]}}
+ else if(a==='addtopic'){var v=$('#nt').value.trim();if(!v)return;S.topics.push({id:uid(),name:v,level:$('#nl').value})}
+ else if(a==='lvl'){S.topics.forEach(function(x){if(x.id===t.dataset.id)x.level=t.dataset.l})}
+ else if(a==='qadd'){S.topics.push({id:uid(),name:t.dataset.n,level:'normal'})}
+ else if(a==='deltopic'){S.topics=S.topics.filter(function(x){return x.id!==t.dataset.id})}
+ else if(a==='export'){snap();save();exportXlsx();return}
+ save();render()});
 
-  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+document.addEventListener('change',function(e){
+ var t=e.target;
+ if(t.dataset.act==='prof'){ep=t.value}
+ else if(t.dataset.rm){S.remind=parseInt(t.value,10)}
+ else if(t.dataset.st){var n=parseFloat(t.value);if(n>0)S.sleepT[t.dataset.st]=n}
+ else if(t.dataset.f){var b=S.profiles[ep].blocks.filter(function(x){return x.id===t.dataset.id})[0];if(b&&t.value){var f=t.dataset.f;if(f==='start'||f==='end'){var cd={start:f==='start'?t.value:b.start,end:f==='end'?t.value:b.end},cm=clashMsg(cd,b.id);if(cm){toast(cm);render();return}}b[f]=t.value}}
+ else if(t.dataset.tf){var tp=S.topics.filter(function(x){return x.id===t.dataset.tid})[0];if(tp&&t.value)tp[t.dataset.tf]=t.value}
+ else return;
+ save();render()});
 
-  function isoDate(d) {
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-  }
-
-  function parseTime(str) {
-    var m = str.trim().toLowerCase().match(/(\d+):(\d+)(am|pm)/);
-    var h = parseInt(m[1], 10), min = parseInt(m[2], 10), ap = m[3];
-    if (ap === 'am') { if (h === 12) h = 0; } else { if (h !== 12) h += 12; }
-    return h * 60 + min;
-  }
-
-  function minutesTo12(mins) {
-    mins = ((mins % 1440) + 1440) % 1440;
-    var h24 = Math.floor(mins / 60), m = mins % 60;
-    var ap = h24 >= 12 ? 'pm' : 'am';
-    var h12 = h24 % 12; if (h12 === 0) h12 = 12;
-    return h12 + ':' + pad(m) + ap;
-  }
-
-  function minutesToInputVal(mins) {
-    mins = ((mins % 1440) + 1440) % 1440;
-    return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60);
-  }
-
-  function inputValToMinutes(val) {
-    var parts = val.split(':');
-    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-  }
-
-  Object.keys(DEFAULT_SCHEDULES).forEach(function (shiftKey) {
-    DEFAULT_SCHEDULES[shiftKey].forEach(function (b) {
-      var s = parseTime(b.start), e = parseTime(b.end);
-      DURATIONS[b.id] = ((e - s) + 1440) % 1440;
-    });
-  });
-
-  function durationLabel(mins) {
-    var h = Math.floor(mins / 60), m = mins % 60;
-    if (h && m) return h + 'h ' + m + 'm';
-    if (h) return h + 'h';
-    return m + 'm';
-  }
-
-  function findBlock(id) {
-    var blocks = SCHEDULES[state.shift];
-    for (var i = 0; i < blocks.length; i++) {
-      if (blocks[i].id === id) return blocks[i];
-    }
-    return null;
-  }
-
-  function polar(cx, cy, r, angleDeg) {
-    var a = (angleDeg - 90) * Math.PI / 180;
-    return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
-  }
-
-  function arcPath(cx, cy, rOuter, rInner, startAngle, endAngle) {
-    if (endAngle - startAngle >= 359.9) endAngle = startAngle + 359.9;
-    var large = (endAngle - startAngle) <= 180 ? 0 : 1;
-    var so = polar(cx, cy, rOuter, endAngle);
-    var eo = polar(cx, cy, rOuter, startAngle);
-    var si = polar(cx, cy, rInner, startAngle);
-    var ei = polar(cx, cy, rInner, endAngle);
-    return 'M ' + so.x + ' ' + so.y +
-      ' A ' + rOuter + ' ' + rOuter + ' 0 ' + large + ' 0 ' + eo.x + ' ' + eo.y +
-      ' L ' + si.x + ' ' + si.y +
-      ' A ' + rInner + ' ' + rInner + ' 0 ' + large + ' 1 ' + ei.x + ' ' + ei.y + ' Z';
-  }
-
-  function segmentsFor(block) {
-    var s = parseTime(block.start), e = parseTime(block.end);
-    if (e <= s) {
-      return [
-        { a1: s / 1440 * 360, a2: 360 },
-        { a1: 0, a2: e / 1440 * 360 }
-      ];
-    }
-    return [{ a1: s / 1440 * 360, a2: e / 1440 * 360 }];
-  }
-
-  function fmtTime12(str) { return str.replace('am', ' AM').replace('pm', ' PM'); }
-
-  function renderGauge() {
-    var svg = document.getElementById('gaugeSvg');
-    var cx = 130, cy = 130, rOuter = 118, rInner = 82;
-    var blocks = SCHEDULES[state.shift];
-    var parts = [];
-
-    parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + ((rOuter + rInner) / 2) +
-      '" fill="none" stroke="var(--track-bg)" stroke-width="' + (rOuter - rInner) + '"></circle>');
-
-    blocks.forEach(function (b) {
-      var segs = segmentsFor(b);
-      var isDone = !!state.checked[b.id];
-      segs.forEach(function (seg) {
-        var d = arcPath(cx, cy, rOuter, rInner, seg.a1, seg.a2);
-        parts.push('<path class="seg ' + (isDone ? 'done' : 'pending') +
-          '" data-id="' + b.id + '" d="' + d + '" fill="var(--c-' + b.cat + ')"></path>');
-      });
-    });
-
-    [0, 6, 12, 18].forEach(function (h) {
-      var angle = h / 24 * 360;
-      var p = polar(cx, cy, rOuter + 14, angle);
-      var label = h === 0 ? '12A' : h === 12 ? '12P' : h < 12 ? h + 'A' : (h - 12) + 'P';
-      var anchor = 'middle';
-      if (angle > 10 && angle < 170) anchor = 'start';
-      if (angle > 190 && angle < 350) anchor = 'end';
-      parts.push('<text class="hourlabel" x="' + p.x + '" y="' + (p.y + 3) + '" text-anchor="' + anchor + '">' + label + '</text>');
-    });
-
-    var now = new Date();
-    var nowMin = now.getHours() * 60 + now.getMinutes();
-    var nowAngle = nowMin / 1440 * 360;
-    var p1 = polar(cx, cy, rInner - 6, nowAngle);
-    var p2 = polar(cx, cy, rOuter + 6, nowAngle);
-    parts.push('<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y +
-      '" stroke="var(--now-line)" stroke-width="2" stroke-linecap="round"></line>');
-    parts.push('<circle cx="' + p2.x + '" cy="' + p2.y + '" r="3" fill="var(--now-line)"></circle>');
-
-    svg.innerHTML = parts.join('');
-
-    svg.querySelectorAll('.seg').forEach(function (el) {
-      el.addEventListener('click', function () {
-        toggle(el.getAttribute('data-id'));
-      });
-    });
-  }
-
-  function renderList() {
-    var wrap = document.getElementById('activityList');
-    var blocks = SCHEDULES[state.shift];
-    wrap.innerHTML = '';
-
-    if (state.editMode) {
-      blocks.forEach(function (b) {
-        var row = document.createElement('div');
-        row.className = 'row edit-row';
-        row.setAttribute('data-id', b.id);
-        row.innerHTML =
-          '<div class="dot" style="background:var(--c-' + b.cat + ')"></div>' +
-          '<div class="row-text">' +
-            '<input class="edit-label" type="text" value="' + b.label.replace(/"/g, '&quot;') + '" />' +
-            '<div class="edit-time-line">' +
-              '<input class="edit-start" type="time" value="' + minutesToInputVal(parseTime(b.start)) + '" />' +
-              '<span class="dur-chip">for ' + durationLabel(DURATIONS[b.id]) + ' \u2192 ends ' + fmtTime12(b.end) + '</span>' +
-            '</div>' +
-          '</div>';
-        var labelInput = row.querySelector('.edit-label');
-        var startInput = row.querySelector('.edit-start');
-        labelInput.addEventListener('click', function (e) { e.stopPropagation(); });
-        startInput.addEventListener('click', function (e) { e.stopPropagation(); });
-        labelInput.addEventListener('change', function () {
-          var block = findBlock(b.id);
-          block.label = labelInput.value.trim() || block.label;
-          saveScheduleOverride();
-          renderList();
-        });
-        startInput.addEventListener('change', function () {
-          if (!startInput.value) return;
-          var newStartMins = inputValToMinutes(startInput.value);
-          var newEndMins = (newStartMins + DURATIONS[b.id]) % 1440;
-          var block = findBlock(b.id);
-          block.start = minutesTo12(newStartMins);
-          block.end = minutesTo12(newEndMins);
-          saveScheduleOverride();
-          renderGauge();
-          renderList();
-        });
-        wrap.appendChild(row);
-      });
-      return;
-    }
-
-    blocks.forEach(function (b) {
-      var row = document.createElement('div');
-      row.className = 'row' + (state.checked[b.id] ? ' done' : '');
-      row.setAttribute('data-id', b.id);
-      row.innerHTML =
-        '<div class="dot" style="background:var(--c-' + b.cat + ')"></div>' +
-        '<div class="row-text">' +
-          '<div class="row-label">' + b.label + '</div>' +
-          '<div class="row-time">' + fmtTime12(b.start) + ' \u2013 ' + fmtTime12(b.end) + '</div>' +
-        '</div>' +
-        '<div class="check"><svg viewBox="0 0 16 16" fill="none"><path d="M3 8.5L6.2 11.7L13 4.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
-      row.addEventListener('click', function () { toggle(b.id); });
-      wrap.appendChild(row);
-    });
-  }
-
-  async function saveScheduleOverride() {
-    try {
-      await window.storage.set('customSchedule:' + state.shift, JSON.stringify(SCHEDULES[state.shift]), false);
-    } catch (e) {}
-  }
-
-  async function loadScheduleOverride(shiftKey) {
-    try {
-      var res = await window.storage.get('customSchedule:' + shiftKey, false);
-      if (res && res.value) {
-        var saved = JSON.parse(res.value);
-        var byId = {};
-        saved.forEach(function (b) { byId[b.id] = b; });
-        SCHEDULES[shiftKey] = DEFAULT_SCHEDULES[shiftKey].map(function (defB) {
-          var override = byId[defB.id];
-          return {
-            id: defB.id,
-            cat: defB.cat,
-            label: override ? override.label : defB.label,
-            start: override ? override.start : defB.start,
-            end: override ? override.end : defB.end
-          };
-        });
-      }
-    } catch (e) {}
-  }
-
-  function updateProgress() {
-    var blocks = SCHEDULES[state.shift];
-    var done = blocks.filter(function (b) { return state.checked[b.id]; }).length;
-    document.getElementById('progressNum').textContent = done + '/' + blocks.length;
-  }
-
-  function toggle(id) {
-    state.checked[id] = !state.checked[id];
-    save();
-    renderGauge();
-    renderList();
-    updateProgress();
-    renderWeek();
-  }
-
-  function setActiveButtons() {
-    document.getElementById('btnNight').classList.toggle('active', state.shift === 'night');
-    document.getElementById('btnRegular').classList.toggle('active', state.shift === 'regular');
-    document.body.setAttribute('data-theme', state.shift);
-  }
-
-  function headerText() {
-    var today = new Date();
-    var opts = { weekday: 'long', month: 'long', day: 'numeric' };
-    document.getElementById('dateDisplay').textContent = today.toLocaleDateString('en-US', opts);
-    var label = state.shift === 'night' ? 'Shift 1 \u00b7 Night schedule' : 'Shift 2 \u00b7 Regular schedule';
-    document.getElementById('statusLine').textContent = label;
-  }
-
-  async function save() {
-    try {
-      await window.storage.set('tracker:' + state.dateISO, JSON.stringify({
-        shift: state.shift,
-        checked: state.checked
-      }), false);
-    } catch (e) {}
-  }
-
-  async function loadToday() {
-    state.dateISO = isoDate(new Date());
-    try {
-      var res = await window.storage.get('tracker:' + state.dateISO, false);
-      if (res && res.value) {
-        var data = JSON.parse(res.value);
-        state.shift = data.shift || 'night';
-        state.checked = data.checked || {};
-      } else {
-        var lastShift = 'night';
-        try {
-          var lr = await window.storage.get('tracker:lastShift', false);
-          if (lr && lr.value) lastShift = lr.value;
-        } catch (e) {}
-        state.shift = lastShift;
-        state.checked = {};
-      }
-    } catch (e) {
-      state.shift = 'night';
-      state.checked = {};
-    }
-  }
-
-  async function switchShift(newShift) {
-    if (newShift === state.shift) return;
-    state.shift = newShift;
-    state.checked = {};
-    state.editMode = false;
-    document.getElementById('editToggleBtn').textContent = 'Edit times';
-    document.getElementById('resetScheduleBtn').style.display = 'none';
-    try { await window.storage.set('tracker:lastShift', newShift, false); } catch (e) {}
-    save();
-    fullRender();
-  }
-
-  function fullRender() {
-    setActiveButtons();
-    headerText();
-    renderGauge();
-    renderList();
-    updateProgress();
-  }
-
-  async function renderWeek() {
-    var strip = document.getElementById('weekStrip');
-    strip.innerHTML = '';
-    var today = new Date();
-    var letters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    for (var i = 6; i >= 0; i--) {
-      var d = new Date(today);
-      d.setDate(today.getDate() - i);
-      var iso = isoDate(d);
-      var isToday = iso === state.dateISO;
-      var pct = 0;
-      if (isToday) {
-        var blocks = SCHEDULES[state.shift];
-        var done = blocks.filter(function (b) { return state.checked[b.id]; }).length;
-        pct = blocks.length ? done / blocks.length : 0;
-      } else {
-        try {
-          var res = await window.storage.get('tracker:' + iso, false);
-          if (res && res.value) {
-            var data = JSON.parse(res.value);
-            var blocksD = SCHEDULES[data.shift] || SCHEDULES.night;
-            var checkedD = data.checked || {};
-            var doneD = blocksD.filter(function (b) { return checkedD[b.id]; }).length;
-            pct = blocksD.length ? doneD / blocksD.length : 0;
-          }
-        } catch (e) {}
-      }
-      var cell = document.createElement('div');
-      cell.className = 'day-cell';
-      var accentColor = state.shift === 'night' ? '#8B9FFF' : '#E8823B';
-      cell.innerHTML =
-        '<div class="day-letter">' + letters[d.getDay()] + '</div>' +
-        '<div class="day-square' + (isToday ? ' is-today' : '') + '" style="background:' +
-          (pct > 0 ? accentColor : 'var(--track-bg)') + ';opacity:' + (pct > 0 ? (0.25 + pct * 0.75).toFixed(2) : '1') + '"></div>';
-      strip.appendChild(cell);
-    }
-  }
-
-  async function exportToExcel() {
-    var btn = document.getElementById('exportBtn');
-    var originalText = btn.textContent;
-    btn.textContent = 'Exporting...';
-    try {
-      var rows = [];
-      var seenDates = {};
-
-      var currentBlocks = SCHEDULES[state.shift] || SCHEDULES.night;
-      currentBlocks.forEach(function (b) {
-        rows.push({
-          Date: state.dateISO,
-          Shift: state.shift === 'night' ? 'Shift 1 - Night' : 'Shift 2 - Regular',
-          Activity: b.label,
-          Start: fmtTime12(b.start),
-          End: fmtTime12(b.end),
-          Completed: state.checked[b.id] ? 'Yes' : 'No'
-        });
-      });
-      seenDates[state.dateISO] = true;
-
-      var storageWorks = typeof window.storage !== 'undefined' && window.storage;
-      if (storageWorks) {
-        try {
-          var keys = [];
-          var listRes = await window.storage.list('tracker:', false);
-          keys = (listRes && listRes.keys) ? listRes.keys : [];
-          keys = keys.filter(function (k) { return k !== 'tracker:lastShift'; });
-          keys.sort();
-
-          for (var i = 0; i < keys.length; i++) {
-            var key = keys[i];
-            var dateISO = key.replace('tracker:', '');
-            if (seenDates[dateISO]) continue;
-            try {
-              var res = await window.storage.get(key, false);
-              if (!res || !res.value) continue;
-              var data = JSON.parse(res.value);
-              var shiftKey = data.shift || 'night';
-              var blocks = SCHEDULES[shiftKey] || SCHEDULES.night;
-              var checkedMap = data.checked || {};
-              blocks.forEach(function (b) {
-                rows.push({
-                  Date: dateISO,
-                  Shift: shiftKey === 'night' ? 'Shift 1 - Night' : 'Shift 2 - Regular',
-                  Activity: b.label,
-                  Start: fmtTime12(b.start),
-                  End: fmtTime12(b.end),
-                  Completed: checkedMap[b.id] ? 'Yes' : 'No'
-                });
-              });
-              seenDates[dateISO] = true;
-            } catch (e) {}
-          }
-        } catch (e) {}
-      }
-
-      rows.sort(function (a, b) { return a.Date < b.Date ? -1 : a.Date > b.Date ? 1 : 0; });
-
-      var ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [{ wch: 12 }, { wch: 20 }, { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
-      var wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Tracker');
-      XLSX.writeFile(wb, 'daily_shift_tracker_' + new Date().toISOString().split('T')[0] + '_' + new Date().toTimeString().slice(0, 8).replace(/:/g, '-') + '.xlsx');
-      btn.textContent = 'Downloaded';
-    } catch (e) {
-      btn.textContent = 'Export failed';
-    }
-    setTimeout(function () { btn.textContent = originalText; }, 1800);
-  }
-
-  document.getElementById('editToggleBtn').addEventListener('click', function () {
-    state.editMode = !state.editMode;
-    this.textContent = state.editMode ? 'Done editing' : 'Edit times';
-    document.getElementById('resetScheduleBtn').style.display = state.editMode ? '' : 'none';
-    renderList();
-  });
-
-  document.getElementById('resetScheduleBtn').addEventListener('click', async function () {
-    SCHEDULES[state.shift] = cloneBlocks(DEFAULT_SCHEDULES[state.shift]);
-    try { await window.storage.delete('customSchedule:' + state.shift, false); } catch (e) {}
-    renderGauge();
-    renderList();
-    updateProgress();
-  });
-
-  document.getElementById('exportBtn').addEventListener('click', exportToExcel);
-
-  document.getElementById('btnNight').addEventListener('click', function () { switchShift('night'); renderWeek(); });
-  document.getElementById('btnRegular').addEventListener('click', function () { switchShift('regular'); renderWeek(); });
-  document.getElementById('resetBtn').addEventListener('click', function () {
-    state.checked = {};
-    save();
-    renderGauge();
-    renderList();
-    updateProgress();
-    renderWeek();
-  });
-
-  (async function init() {
-    await loadScheduleOverride('night');
-    await loadScheduleOverride('regular');
-    await loadToday();
-    fullRender();
-    save();
-    renderWeek();
-  })();
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.target.id==='nt'||e.target.id==='bn')){var b=document.querySelector(e.target.id==='nt'?'[data-act=addtopic]':'[data-act=add]');if(b)b.click()}});
+render();setInterval(checkRem,20000);setTimeout(checkRem,1500);
 })();
