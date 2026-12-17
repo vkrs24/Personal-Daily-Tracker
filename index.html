@@ -1,58 +1,24 @@
-<!-- This comment is for the HTML structure -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Daily Shift Tracker</title>
-<link href="styles.css" rel="stylesheet" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Time Manager</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
-<body data-theme="night">
-<div class="app" id="app">
-
-  <div class="eyebrow">Daily routine tracker</div>
-  <h1 id="dateDisplay">Loading...</h1>
-  <div class="subdate" id="statusLine">&nbsp;</div>
-
-  <div class="shift-toggle">
-    <button class="shift-btn" data-shift="night" id="btnNight">
-      <span class="b1">Shift 1</span>Night
-    </button>
-    <button class="shift-btn" data-shift="regular" id="btnRegular">
-      <span class="b1">Shift 2</span>Regular
-    </button>
+<body>
+<div class="app">
+  <div class="flex" style="justify-content:space-between"><h1>My Time Manager</h1><button class="btn sm" id="th" data-act="theme"></button></div>
+  <div class="mu" id="sub"></div>
+  <div class="tabs">
+    <button class="tab" data-act="tab" data-t="today">Today</button>
+    <button class="tab" data-act="tab" data-t="sched">Schedule</button>
+    <button class="tab" data-act="tab" data-t="learn">Learning</button>
   </div>
-
-  <div class="gauge-wrap">
-    <svg id="gaugeSvg" viewBox="0 0 260 260"></svg>
-    <div class="gauge-center">
-      <div class="progress-num" id="progressNum">0/9</div>
-      <div class="progress-label">done today</div>
-    </div>
-  </div>
-
-  <div class="list-header">
-    <span class="week-title">Today's blocks</span>
-    <div class="list-header-actions">
-      <button class="reset-btn" id="resetScheduleBtn" style="display:none;">Reset schedule</button>
-      <button class="reset-btn" id="editToggleBtn">Edit times</button>
-    </div>
-  </div>
-  <div class="list" id="activityList"></div>
-
-  <div class="footer-row">
-    <span class="week-title">Last 7 days</span>
-    <div style="display:flex; gap:14px;">
-      <button class="reset-btn" id="exportBtn">Export to Excel</button>
-      <button class="reset-btn" id="resetBtn">Reset today</button>
-    </div>
-  </div>
-  <div class="week-strip" id="weekStrip"></div>
-
+  <div id="v"></div>
 </div>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="scripts.js"></script>
-</script>
+<script src="script.js"></script>
 </body>
 </html>
